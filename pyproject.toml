@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "turkce-duygu"
-version = "0.1.0"
-description = "Türkçe konuşmadan metin, duygu ve ses özellikleri (şiddet, perde, hız, duraklama) çıkaran açık kaynak araç"
+version = "0.2.0"
+description = "Türkçe konuşmadan metin ve duygu çıkaran açık kaynak araç: ses tonunu ve kelimeleri birlikte değerlendirir"
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
@@ -18,11 +18,15 @@ dependencies = [
     "joblib",
     "torch>=2.1",
     "transformers>=4.40",
-    "faster-whisper>=1.0",
+    "faster-whisper>=1.1",
 ]
 
 [project.optional-dependencies]
 test = ["pytest"]
+ayirma = ["demucs"]                       # konuşmayı arka plan müziğinden ayırma
+konusmaci = ["pyannote.audio>=3.1"]       # kim ne zaman konuştu
+arayuz = ["gradio>=4"]                    # tarayıcı arayüzü
+hepsi = ["demucs", "pyannote.audio>=3.1", "gradio>=4"]
 
 [project.scripts]
 turkce-duygu = "turkce_duygu.cli:ana"

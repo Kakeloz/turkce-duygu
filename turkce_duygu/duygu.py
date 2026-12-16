@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .sabitler import DUYGU_ADLARI, ETIKET_ESLEME, ORNEKLEME_HIZI
+from .sabitler import DUYGU_ADLARI, ETIKET_ESLEME, ORNEKLEME_HIZI, SES_MODELI_KISAYOLLARI
 
 
 def _turkce_etiket(etiket: str) -> str:
@@ -28,25 +28,78 @@ class DuyguModeli:
     def tahmin(self, ses: np.ndarray) -> dict[str, float]:  # pragma: no cover
         raise NotImplementedError
 
+    ad: str = ""
+
     @staticmethod
     def yukle(yol_veya_ad: str, cihaz: str = "cpu") -> "DuyguModeli":
+        """.joblib dosyası, eğitilmiş klasör, Hugging Face adı ya da kısa ad (ör. "turev-hubert")."""
         if str(yol_veya_ad).endswith(".joblib"):
-            return ProzodiDuyguModeli(yol_veya_ad)
-        return TransformerDuyguModeli(yol_veya_ad, cihaz=cihaz)
+            m = ProzodiDuyguModeli(yol_veya_ad)
+        else:
+            m = TransformerDuyguModeli(SES_MODELI_KISAYOLLARI.get(yol_veya_ad, yol_veya_ad), cihaz=cihaz)
+        m.ad = str(yol_veya_ad)
+        return m
+
+
+# Bazı topluluk modelleri (ör. Türkçe HuBERT duygu modeli) transformers'ın standart sınıfıyla
+# değil, "XForSpeechClassification" adlı kendi sınıflarıyla kaydedilmiş: zaman boyunca ortalama
+# alınıp dense → tanh → out_proj katmanlarından geçirilir. Aynı yapıyı burada kuruyoruz ki bu
+# modeller başka depo indirmeden yüklenebilsin.
+_OZEL_MIMARILER = {"HubertForSpeechClassification": "hubert", "Wav2Vec2ForSpeechClassification": "wav2vec2"}
+
+
+def _ozel_model_sinifi(tur: str):
+    import torch
+    from torch import nn
+    from transformers import HubertModel, HubertPreTrainedModel, Wav2Vec2Model, Wav2Vec2PreTrainedModel
+    from transformers.modeling_outputs import SequenceClassifierOutput
+
+    Ust, Govde = {"hubert": (HubertPreTrainedModel, HubertModel),
+                  "wav2vec2": (Wav2Vec2PreTrainedModel, Wav2Vec2Model)}[tur]
+
+    class SiniflandiriciBas(nn.Module):
+        def __init__(self, config):
+            super().__init__()
+            self.dense = nn.Linear(config.hidden_size, config.hidden_size)
+            self.dropout = nn.Dropout(getattr(config, "final_dropout", 0.0))
+            self.out_proj = nn.Linear(config.hidden_size, config.num_labels)
+
+        def forward(self, x):
+            return self.out_proj(self.dropout(torch.tanh(self.dense(self.dropout(x)))))
+
+    class KonusmaSiniflandirici(Ust):
+        def __init__(self, config):
+            super().__init__(config)
+            setattr(self, tur, Govde(config))
+            self.classifier = SiniflandiriciBas(config)
+            self.post_init()
+
+        def forward(self, input_values, attention_mask=None, **_):
+            h = getattr(self, tur)(input_values, attention_mask=attention_mask)[0]
+            kip = getattr(self.config, "pooling_mode", "mean")
+            h = h.sum(1) if kip == "sum" else h.max(1)[0] if kip == "max" else h.mean(1)
+            return SequenceClassifierOutput(logits=self.classifier(h))
+
+    # Kaydedilen config'te özgün mimari adı yazsın (bu adla tekrar tanınır)
+    KonusmaSiniflandirici.__name__ = next(a for a, t in _OZEL_MIMARILER.items() if t == tur)
+    return KonusmaSiniflandirici
 
 
 class TransformerDuyguModeli(DuyguModeli):
     def __init__(self, yol_veya_ad: str, cihaz: str = "cpu", en_uzun_sn: float = 30.0):
         import torch
-        from transformers import AutoFeatureExtractor, AutoModelForAudioClassification
+        from transformers import AutoConfig, AutoFeatureExtractor, AutoModelForAudioClassification
 
         self.torch = torch
         self.cihaz = cihaz
         self.en_uzun = int(en_uzun_sn * ORNEKLEME_HIZI)
         self.cikarici = AutoFeatureExtractor.from_pretrained(yol_veya_ad)
-        model, bilgi = AutoModelForAudioClassification.from_pretrained(
-            yol_veya_ad, output_loading_info=True
-        )
+        ayar = AutoConfig.from_pretrained(yol_veya_ad)
+        ozel = next((_OZEL_MIMARILER[a] for a in (ayar.architectures or []) if a in _OZEL_MIMARILER), None)
+        if ozel:
+            model, bilgi = _ozel_model_sinifi(ozel).from_pretrained(yol_veya_ad, output_loading_info=True)
+        else:
+            model, bilgi = AutoModelForAudioClassification.from_pretrained(yol_veya_ad, output_loading_info=True)
         eksik = [k for k in bilgi.get("missing_keys", []) if "classifier" in k or "projector" in k]
         if eksik:
             raise RuntimeError(
