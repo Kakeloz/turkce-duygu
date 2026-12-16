@@ -1,4 +1,4 @@
-# Araştırma notları: Türkçe duygulu ses verileri ve hazır modeller
+# Araştırma notları: Türkçe sesten duygu tanıma
 
 *16 Aralık 2026 itibarıyla. Lisansları kullanmadan önce kaynağından tekrar kontrol edin.*
 
@@ -19,10 +19,66 @@ bir Türkçe duygu veri seti olabilir (README'deki yol haritasına bakın).
 | Model | Ne yapıyor | Lisans | Not |
 |---|---|---|---|
 | **emotion2vec+ (base / large)** | Çok dilli konuşma duygu modeli; 9 sınıf (kızgın, iğrenme, korku, mutlu, nötr, diğer, üzgün, şaşkın, bilinmiyor) | "model-license" (FunASR lisansı, Apache-2.0 değil); kullanmadan önce okunmalı | `funasr` paketiyle çalışır. Türkçe için ayrıca test edilmeli |
-| **SeaBenSea/hubert-large-turkish-speech-emotion-recognition** | TurEV-DB ile eğitilmiş HuBERT; 4 sınıf | Model kartında Apache-2.0 | Kartta %95 doğruluk yazıyor ama test bölmesi belirtilmemiş; aynı konuşmacılar hem eğitimde hem testteyse bu sayı iyimserdir. Yazarın kendi sınıfıyla kaydedildiği için bu araçta doğrudan yüklenmeyebilir (araç bunu fark edip uyarı verir). Ayrıca NC-ND lisanslı veriyle eğitildiği için lisans durumu belirsiz |
+| **SeaBenSea/hubert-large-turkish-speech-emotion-recognition** | TurEV-DB ile eğitilmiş HuBERT; 4 sınıf | Model kartında Apache-2.0 | Kartta %95 doğruluk yazıyor ama test bölmesi belirtilmemiş; aynı konuşmacılar hem eğitimde hem testteyse bu sayı iyimserdir. Yazarın kendi sınıfıyla (`HubertForSpeechClassification`: ortalama alma + iki katmanlı sınıflandırıcı, SeaBenSea/HuBERT-SER deposu, Apache-2.0) kaydedilmiş; v0.2'den itibaren bu araç bu yapıyı tanıyıp yükler (`--ses-modeli turev-hubert`). Ayrıca NC-ND lisanslı veriyle eğitildiği için lisans durumu belirsiz |
 | **facebook/wav2vec2-xls-r-300m** | 128 dilde (Türkçe dahil) önceden eğitilmiş konuşma modeli, duygu bilmez | Apache-2.0 | Bu projenin ince ayar için **varsayılan** temel modeli |
 | **facebook/hubert-large-ll60k**, **microsoft/wavlm-large** | İngilizce ağırlıklı güçlü konuşma modelleri | MIT / Apache-2.0 (kartlardan kontrol edin) | Duygu işlerinde iyi sonuç verir; Türkçe için XLS-R ile karşılaştırılmalı |
 | **openai/whisper-small / medium** kodlayıcısı | Whisper'ın "dinleyen" kısmı | MIT | `--temel-model openai/whisper-small` ile denenebilir |
+
+## Duygu sesten nasıl anlaşılır?
+
+- **İki eksen:** Duygu araştırmalarında yaygın kullanılan Russell'ın "duygu çemberi"nde her duygu iki
+  sayıyla tarif edilir: **enerji** (uyarılmışlık: sakin ↔ heyecanlı) ve **değerlik** (olumsuz ↔ olumlu).
+  Kızgınlık = olumsuz + enerjik, mutluluk = olumlu + enerjik, üzüntü = olumsuz + durgun, sakinlik = olumlu + durgun.
+- **Ses tonu enerjiyi, kelimeler değerliği daha iyi gösterir.** Atmaja ve Akagi (2022) ses ve metni birlikte
+  kullanan çalışmalarda, akustik özelliklerin enerji/baskınlık tahmininde, metnin ise değerlik tahmininde
+  daha başarılı olduğunu buldu. Karadoğan ve Larsen (2012) da benzer sonuca varmıştı. Bu projedeki
+  birleştirme bu bulguya dayanıyor: ses ölçümleri enerjiyi, kelimeler değerliği belirliyor.
+- **Ses ölçümleri kişiye göre normalize edilmeli.** Kadın ve erkek, genç ve yaşlı konuşmacıların perde ve
+  ses seviyesi çok farklıdır; "yüksek ses" ancak o kişinin normaline göre anlamlıdır. Bu yüzden araç her
+  konuşmacının kayıttaki ortanca (medyan) değerlerini taban alır. Kayıt çok kısaysa (3 parçadan az)
+  genel ortalamalarla ve daha temkinli karar verir.
+- **Enerjiyi gösteren ölçümler:** ses şiddeti (dB), perde (Hz, yarım ton farkı), perdenin ne kadar oynadığı,
+  konuşma hızı (hece/sn), duraklama oranı. Ağırlıklar ve ölçekler `turkce_duygu/birlestirme.py` dosyasında;
+  gerçek Türkçe veriyle ayarlanmaları gerekiyor (`turkce-duygu degerlendir --agirlik-ara`).
+- **Birleştirme yöntemi:** Her kaynağın (ses tonu, kelimeler, isteğe bağlı ses modeli) olasılıkları ağırlıklı
+  geometrik ortalamayla birleştirilir (olasılıkların logaritmasının ağırlıklı toplamı). Hiçbir kaynağın tek
+  başına bir duyguyu tamamen silmemesi için her olasılığa %3'lük bir taban konur. Kaynakların en olası
+  duyguları farklıysa çıktı bunu belirtir.
+
+## Whisper nasıl iyileştirildi?
+
+| Sorun | Çözüm | Kaynak |
+|---|---|---|
+| Sessizlikte ve müzikte uydurma cümleler ("Altyazı M.K.", "abone olun") | Sessizlik filtresi (VAD), `hallucination_silence_threshold`, şüpheli parçaların (yüksek "konuşma yok" olasılığı + düşük güven, ya da aşırı tekrar) işaretlenmesi, bilinen kalıpların ayıklanması | Barański ve ark. 2025, "Investigation of Whisper ASR Hallucinations Induced by Non-Speech Audio" (arXiv 2501.11378). Makaledeki kalıp listesi İngilizce; Türkçe kalıplar bizim tahminimizdir, gerçek kayıtlarla genişletilmeli |
+| Bir hatanın sonraki cümlelere yayılması, sonsuz tekrar | `condition_on_previous_text=False`, tekrar temizleme | faster-whisper belgeleri |
+| Whisper'ın 30 saniyelik parçaları duygu için çok uzun | Kelime zamanlarıyla duraklama ve noktalama yerlerinden 1,5–8 sn'lik bölme | — |
+| Arka plan müziği | Demucs (htdemucs) ile konuşmayı ayırma | Demucs, MIT; kullanıcının müzikli bir videoda yaptığı denemede sesli oran 0,34 → 0,57 |
+| Türkçe doğruluk | Türkçe ince ayarlı Whisper modelleri (aşağıda) | Model kartları |
+
+Türkçe Whisper modelleri:
+
+| Model | Lisans | Bildirilen sonuç | Not |
+|---|---|---|---|
+| openai/whisper-large-v3-turbo | MIT | — | Varsayılan GPU modeli; large-v3'e yakın doğruluk, çok daha hızlı |
+| selimc/whisper-large-v3-turbo-turkish | MIT | Common Voice 17 Türkçe'de WER 18,9 | Transformers biçiminde; faster-whisper için CTranslate2'ye çevrilmesi gerekir |
+| yusufblbl/faster-whisper-large-v3-turbo-turkish-verasist | MIT | Ana modelin kendi doğrulama setinde WER 7,59 (temel 11,99) | Hazır CTranslate2 biçimi (`--whisper turkce-turbo`). Eğitim verisinin etiketlerinin çoğu elle kontrol edilmemiş; bu dönüştürülmüş sürüm ayrıca ölçülmemiş |
+
+## Kelimelerden duygu: Türkçe metin modelleri
+
+| Model | Lisans | Not |
+|---|---|---|
+| Bu projenin sözlüğü (`sozluk`) | MIT | yaklaşık 200 kök/kelime; "değil", "yok", "-me/-ma" olumsuzluğu, "çok/aşırı" pekiştirme. İnternet gerekmez |
+| MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7 (`sifir-atis`) | MIT | Türkçe XNLI doğruluğu 0,792. "Bu metinde öfke duygusu var." gibi cümlelerle sıfır-atış sınıflandırma |
+| BurakshDev/berturk-turkish-emotion-8class | CC BY-NC 4.0 | TREMO + GoEmotions TR ile eğitilmiş, makro F1 0,811. Ticari kullanıma kapalı; `--metin-modeli` ile elle seçilebilir |
+| zafercavdar/distilbert-base-turkish-cased-emotion | Belirtilmemiş | Makine çevirisi tweetlerle eğitilmiş, 6 duygu. Lisansı belli olmadığı için varsayılan yapılmadı |
+
+## Ek ses duygu modelleri
+
+| Model | Lisans | Not |
+|---|---|---|
+| superb/wav2vec2-base-superb-er (`superb-er`) | Apache-2.0 | İngilizce IEMOCAP, 4 sınıf, ~%63 doğruluk |
+| audeering/wav2vec2-large-robust-12-ft-emotion-msp-dim | CC BY-NC-SA 4.0 | Enerji/değerlik/baskınlık sayısal tahmini; ticari kullanıma kapalı, eklenmedi |
+| pyannote/speaker-diarization-3.1 | MIT (model), kullanım şartları kabulü gerekir | Konuşmacı ayırma için (`--konusmaci-ayir`) |
 
 ## Kaynaklar
 
@@ -33,3 +89,13 @@ bir Türkçe duygu veri seti olabilir (README'deki yol haritasına bakın).
 - Oflazoğlu veri seti: https://openaccess.mku.edu.tr/items/8c678a05-8ccc-48a4-8636-86ad252d3b2e
 - emotion2vec+: https://huggingface.co/emotion2vec/emotion2vec_plus_base
 - Türkçe HuBERT duygu modeli: https://huggingface.co/SeaBenSea/hubert-large-turkish-speech-emotion-recognition
+- Atmaja ve Akagi (2022), ses ve metin birleşimiyle boyutsal duygu tanıma: https://arxiv.org/abs/2210.14495
+- Barański ve ark. (2025), Whisper uydurmaları: https://arxiv.org/abs/2501.11378
+- Türkçe HuBERT'in sınıflandırıcı kodu: https://github.com/SeaBenSea/HuBERT-SER
+- Çok dilli sıfır-atış modeli: https://huggingface.co/MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7
+- Türkçe Whisper: https://huggingface.co/selimc/whisper-large-v3-turbo-turkish
+- Türkçe Whisper (CTranslate2): https://huggingface.co/yusufblbl/faster-whisper-large-v3-turbo-turkish-verasist
+- Türkçe metin duygu modelleri: https://huggingface.co/BurakshDev/berturk-turkish-emotion-8class , https://huggingface.co/zafercavdar/distilbert-base-turkish-cased-emotion
+- İngilizce ses duygu modeli: https://huggingface.co/superb/wav2vec2-base-superb-er
+- faster-whisper: https://github.com/SYSTRAN/faster-whisper
+- Demucs: https://github.com/facebookresearch/demucs

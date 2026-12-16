@@ -10,6 +10,8 @@ Veri biçimi: bir CSV dosyası (UTF-8), en az iki sütun:
 - duygu: etiket (kizgin, sakin, mutlu, uzgun ... İngilizce "angry", "happy" gibi adlar da otomatik çevrilir)
 - konusmaci: (isteğe bağlı ama önerilir) konuşmacı kimliği. Verilirse test kümesi
   eğitimde hiç duyulmamış kişilerden seçilir; böylece doğruluk gerçekçi ölçülür.
+- metin: (isteğe bağlı) klipte söylenen sözler. `degerlendir` komutu bunu kullanır;
+  yoksa ve --whisper verilirse sözler Whisper ile çıkarılır.
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ class Ornek:
     dosya: Path
     duygu: str
     konusmaci: str | None
+    metin: str | None = None
 
 
 def manifest_oku(csv_yolu: str | Path) -> list[Ornek]:
@@ -44,7 +47,8 @@ def manifest_oku(csv_yolu: str | Path) -> list[Ornek]:
                 yol = kok / yol
             etiket = satir["duygu"].strip().lower()
             etiket = ETIKET_ESLEME.get(etiket, etiket)
-            ornekler.append(Ornek(yol, etiket, (satir.get("konusmaci") or "").strip() or None))
+            ornekler.append(Ornek(yol, etiket, (satir.get("konusmaci") or "").strip() or None,
+                                  (satir.get("metin") or "").strip() or None))
     eksik = [o.dosya for o in ornekler if not o.dosya.exists()]
     if eksik:
         raise FileNotFoundError(f"{len(eksik)} ses dosyası bulunamadı, ilki: {eksik[0]}")
