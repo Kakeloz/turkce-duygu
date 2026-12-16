@@ -1,7 +1,12 @@
 """Komut satırı arayüzü.
 
 Örnekler:
+    turkce-duygu kontrol                                # neyin kurulu, neyin eksik olduğunu gösterir
+    turkce-duygu metin "Hiç mutlu değilim, her şey üst üste geldi."
+    turkce-duygu metin --csv ornekler/metin_kontrol.csv  # örnek cümlelerle doğruluğu ölç
     turkce-duygu analiz kayit.mp3                       # eğitim gerektirmez: ses tonu + kelimeler
+    turkce-duygu analiz video.mp4 --csv sonuc.csv --json sonuc.json
+    turkce-duygu toplu kayitlar/ --cikti sonuclar/      # klasördeki tüm kayıtlar
     turkce-duygu analiz dizi.mp4 --vokal-ayir --whisper large-v3-turbo --cihaz cuda
     turkce-duygu analiz kayit.mp3 --ses-modeli turev-hubert --metin-modeli sifir-atis
     turkce-duygu analiz kayit.wav --ses-modeli modeller/prozodi/prozodi_modeli.joblib --metinsiz
@@ -21,7 +26,7 @@ from .sabitler import VARSAYILAN_DIL, VARSAYILAN_TEMEL_MODEL, VARSAYILAN_WHISPER
 
 
 def _analiz(a):
-    from .analiz import analiz_et, json_yaz, tablo_yaz
+    from .analiz import analiz_et, csv_yaz, json_yaz, parca_satirlari, tablo_yaz
 
     sonuc = analiz_et(a.ses, a.ses_modeli, whisper_modeli=a.whisper, dil=a.dil, metinsiz=a.metinsiz,
                       pencere_sn=a.pencere, cihaz=a.cihaz, metin_modeli=a.metin_modeli,
@@ -31,7 +36,50 @@ def _analiz(a):
     if a.json:
         json_yaz(sonuc, a.json)
         print(f"JSON kaydedildi: {a.json}", file=sys.stderr)
+    if a.csv:
+        csv_yaz(parca_satirlari(sonuc), a.csv)
+        print(f"CSV kaydedildi: {a.csv}", file=sys.stderr)
     print(tablo_yaz(sonuc))
+
+
+def _metin(a):
+    from .metin_duygu import metin_modeli_yukle
+
+    model = metin_modeli_yukle(a.metin_modeli or "sozluk", cihaz=a.cihaz)
+    if getattr(model, "uyari", None):
+        print(f"Not: {model.uyari}", file=sys.stderr)
+    if a.csv:
+        from .metin_olcum import cumleleri_oku, konsol_yaz, olc
+
+        print(konsol_yaz(olc(model, cumleleri_oku(a.csv))))
+        return
+    cumleler = a.cumle or [satir.strip() for satir in sys.stdin if satir.strip()]
+    if not cumleler:
+        sys.exit('Bir cümle yazın: turkce-duygu metin "Bugün çok mutluyum"')
+    from .metin_olcum import etiket_adi
+
+    for c in cumleler:
+        s = model.tahmin(c)
+        print(f"{c}\n    → {etiket_adi(s.etiket)}" + ("  (ironi olabilir)" if s.ironi else "")
+              + f"\n    neden: {s.aciklama}")
+
+
+def _toplu(a):
+    from .toplu import toplu_analiz
+
+    sonuc = toplu_analiz(a.klasor, a.cikti, alt_klasorler=not a.alt_klasorsuz, ses_modeli=a.ses_modeli,
+                         metin_modeli=a.metin_modeli, whisper_modeli=a.whisper, dil=a.dil, metinsiz=a.metinsiz,
+                         cihaz=a.cihaz, vokal_ayir=a.vokal_ayir, konusmaci_ayir=a.konusmaci_ayir,
+                         hf_token=a.hf_token, whisper_ipucu=a.ipucu)
+    print(f"\n{sonuc['basarili']}/{sonuc['dosya_sayisi']} dosya analiz edildi"
+          + (f", {sonuc['hatali']} dosyada hata (ozet.csv'de yazıyor)" if sonuc["hatali"] else "")
+          + f". Sonuçlar: {sonuc['cikti']}  (ozet.csv, parcalar.csv, her dosya için .json)")
+
+
+def _kontrol(a):
+    from .kontrol import kontrol_et, kontrol_yaz
+
+    print(kontrol_yaz(kontrol_et(internet=not a.internetsiz)))
 
 
 def _agirlik_oku(metin):
@@ -60,7 +108,7 @@ def _arayuz(a):
         uygulama = arayuz_olustur(ses_modeli=a.ses_modeli, whisper_modeli=a.whisper,
                                   metin_modeli=a.metin_modeli, cihaz=a.cihaz)
     except ImportError:
-        sys.exit('Arayüz için Gradio gerekli: pip install "turkce-duygu[arayuz]"')
+        sys.exit("Arayüz için Gradio gerekli: pip install gradio")
     uygulama.launch(server_port=a.port, share=a.paylas, show_error=True)
 
 
@@ -95,7 +143,7 @@ def ana(argv=None):
     alt = p.add_subparsers(dest="komut", required=True)
 
     an = alt.add_parser("analiz", help="Bir ses dosyasını analiz et (metin + duygu + ses özellikleri)")
-    an.add_argument("ses", help="Ses dosyası (wav, mp3, m4a, ogg...)")
+    an.add_argument("ses", help="Ses ya da video dosyası (wav, mp3, m4a, ogg, mp4, mkv...)")
     _model_secenekleri(an)
     an.add_argument("--whisper", default=VARSAYILAN_WHISPER,
                     help="Whisper: tiny, base, small, medium, large-v3, large-v3-turbo, turkce-turbo ya da model adı")
@@ -103,6 +151,7 @@ def ana(argv=None):
     an.add_argument("--metinsiz", action="store_true", help="Whisper çalıştırma, sesi eşit parçalara bölerek analiz et")
     an.add_argument("--pencere", type=float, default=4.0, help="--metinsiz modda parça uzunluğu (sn)")
     an.add_argument("--json", help="Sonucu bu JSON dosyasına da yaz")
+    an.add_argument("--csv", help="Cümle cümle sonuçları bu CSV dosyasına da yaz (Excel'de açılır)")
     an.add_argument("--cihaz", default="cpu", help="cpu ya da cuda")
     an.add_argument("--vokal-ayir", action="store_true",
                     help="Önce konuşmayı arka plan müziğinden ayır (Demucs; dizi/film sesleri için önerilir)")
@@ -113,6 +162,32 @@ def ana(argv=None):
     an.add_argument("--ipucu", help="Whisper'a özel isimler gibi ipucu metni")
     an.add_argument("--agirliklar", help='Birleştirme ağırlıkları, ör. "ses_modeli=1,metin_modeli=0.6,cember=0.8"')
     an.set_defaults(fn=_analiz)
+
+    me = alt.add_parser("metin", help="Sadece yazıdan duygu: bir ya da birkaç cümleyi analiz et")
+    me.add_argument("cumle", nargs="*", help="Cümleler (boş bırakılırsa her satır ayrı cümle olarak okunur)")
+    me.add_argument("--csv", help="cumle,beklenen sütunlu CSV ile doğruluğu ölç")
+    me.add_argument("--metin-modeli", default="sozluk", help="sozluk (varsayılan), sifir-atis ya da model adı")
+    me.add_argument("--cihaz", default="cpu")
+    me.set_defaults(fn=_metin)
+
+    to = alt.add_parser("toplu", help="Klasördeki tüm ses/video kayıtlarını analiz et, CSV ve JSON kaydet")
+    to.add_argument("klasor", help="Kayıtların bulunduğu klasör")
+    to.add_argument("--cikti", default="sonuclar", help="Sonuçların yazılacağı klasör (varsayılan: sonuclar)")
+    to.add_argument("--alt-klasorsuz", action="store_true", help="Alt klasörlere bakma")
+    _model_secenekleri(to)
+    to.add_argument("--whisper", default=VARSAYILAN_WHISPER)
+    to.add_argument("--dil", default=VARSAYILAN_DIL)
+    to.add_argument("--metinsiz", action="store_true")
+    to.add_argument("--cihaz", default="cpu")
+    to.add_argument("--vokal-ayir", action="store_true")
+    to.add_argument("--konusmaci-ayir", action="store_true")
+    to.add_argument("--hf-token")
+    to.add_argument("--ipucu")
+    to.set_defaults(fn=_toplu)
+
+    ko = alt.add_parser("kontrol", help="Kurulumu kontrol et: hangi parçalar hazır, hangileri eksik")
+    ko.add_argument("--internetsiz", action="store_true", help="İnternet bağlantısını deneme")
+    ko.set_defaults(fn=_kontrol)
 
     de = alt.add_parser("degerlendir", help="Etiketli kliplerle doğruluğu ölç (her kaynak ayrı ayrı)")
     de.add_argument("csv", help="dosya,duygu[,konusmaci][,metin] sütunlu CSV")
@@ -152,7 +227,14 @@ def ana(argv=None):
     eg.set_defaults(fn=_egit)
 
     a = p.parse_args(argv)
-    a.fn(a)
+    from .ses import SesOkumaHatasi
+
+    try:
+        a.fn(a)
+    except (FileNotFoundError, NotADirectoryError, SesOkumaHatasi, ValueError) as hata:
+        sys.exit(f"Hata: {hata}")
+    except KeyboardInterrupt:
+        sys.exit("Durduruldu.")
 
 
 if __name__ == "__main__":

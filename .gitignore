@@ -11,3 +11,11 @@ deneme*/
 *.m4a
 *.joblib
 sonuc*.json
+*.flac
+*.ogg
+*.opus
+*.mp4
+*.mkv
+*.webm
+*.mov
+sonuclar/

@@ -13,11 +13,12 @@ Adımlar:
 
 from __future__ import annotations
 
+import csv
 import json
 from pathlib import Path
 
-from .birlestirme import (birlestir, cember_olasiliklari, degerlik_aciklamasi, dort_duyguya_indir,
-                          enerji_aciklamasi, enerji_hesapla, taban_hesapla)
+from .birlestirme import (birlestir, cember_olasiliklari, dort_duyguya_indir, enerji_aciklamasi,
+                          enerji_hesapla, taban_hesapla)
 from .duygu import DuyguModeli, ekran_adi
 from .metin_duygu import metin_modeli_yukle
 from .prozodi import prozodi_cikar
@@ -26,6 +27,29 @@ from .ses import kes, sabit_pencereler, ses_yukle
 from .yaziya_dok import Parca
 
 TEK_KONUSMACI = "konuşmacı"
+
+
+def _hata_ozeti(hata: Exception) -> str:
+    metin = str(hata).strip().splitlines()[0] if str(hata).strip() else ""
+    return f"{type(hata).__name__}: {metin[:160]}" if metin else type(hata).__name__
+
+
+def modelleri_yukle(ses_modeli: str | None = None, metin_modeli: str | None = "sozluk", cihaz: str = "cpu",
+                    metinsiz: bool = False) -> tuple[dict, list[str]]:
+    """Ses ve metin modellerini bir kez yükler. Yüklenemeyen model atlanır, Türkçe not döner."""
+    modeller, notlar = {}, []
+    if ses_modeli:
+        try:
+            modeller["ses"] = DuyguModeli.yukle(ses_modeli, cihaz=cihaz)
+        except Exception as hata:  # noqa: BLE001 - eksik model analizi durdurmasın
+            notlar.append(f"Ses duygu modeli \"{ses_modeli}\" yüklenemedi ({_hata_ozeti(hata)}); "
+                          "ses tonu ölçümleri ve kelimelerle devam edildi.")
+    if not metinsiz and metin_modeli and metin_modeli != "yok":
+        m = metin_modeli_yukle(metin_modeli, cihaz=cihaz)
+        if getattr(m, "uyari", None):
+            notlar.append(m.uyari)
+        modeller["metin"] = m
+    return modeller, notlar
 
 
 def _parcalari_hazirla(parcalar) -> list[Parca]:
@@ -60,32 +84,53 @@ def analiz_et(ses_yolu: str | Path, ses_modeli: str | None = None, whisper_model
         ses = ses_yukle(ses_yolu)
     sure = len(ses) / ORNEKLEME_HIZI
     notlar = []
+    if sure < 0.3:
+        raise ValueError(f"Ses çok kısa ya da boş ({sure:.2f} sn): {ses_yolu}")
 
     if vokal_ayir:
-        from .ses_ayirma import vokal_ayir as _vokal_ayir
+        try:
+            from .ses_ayirma import vokal_ayir as _vokal_ayir
 
-        ses = _vokal_ayir(ses, cihaz=cihaz if cihaz != "cpu" else None)
-        notlar.append("Konuşma arka plan müziğinden ayrıldı (Demucs).")
+            ses = _vokal_ayir(ses, cihaz=cihaz if cihaz != "cpu" else None)
+            notlar.append("Konuşma arka plan müziğinden ayrıldı (Demucs).")
+        except Exception as hata:  # noqa: BLE001
+            notlar.append(f"Arka plan müziği ayrılamadı ({_hata_ozeti(hata)}); orijinal sesle devam edildi.")
 
+    whisper_kullanildi = False
     if parcalar is not None:
         liste = _parcalari_hazirla(parcalar)
     elif metinsiz:
         liste = [Parca(b, s, "") for b, s in sabit_pencereler(sure, pencere_sn)]
     else:
-        from .yaziya_dok import yaziya_dok
+        try:
+            from .yaziya_dok import yaziya_dok
 
-        liste = yaziya_dok(ses, whisper_modeli, dil, cihaz=cihaz, ipucu=whisper_ipucu)
+            liste = yaziya_dok(ses, whisper_modeli, dil, cihaz=cihaz, ipucu=whisper_ipucu)
+            whisper_kullanildi = True
+        except Exception as hata:  # noqa: BLE001 - model indirilemezse en azından ses tonu ölçülsün
+            notlar.append(f"Yazıya dökme yapılamadı ({_hata_ozeti(hata)}). Sadece ses tonuna bakıldı; "
+                          "internet bağlantısını ya da --whisper model adını kontrol edin.")
+            metinsiz = True
+            liste = [Parca(b, s, "") for b, s in sabit_pencereler(sure, pencere_sn)]
+        if whisper_kullanildi and not liste:
+            notlar.append("Kayıtta konuşma bulunamadı; ses tonu eşit parçalarda ölçüldü.")
+            liste = [Parca(b, s, "") for b, s in sabit_pencereler(sure, pencere_sn)]
 
     if konusmaci_ayir and liste:
-        from .konusmaci import konusmaci_ata, konusmacilari_bul
+        try:
+            from .konusmaci import konusmaci_ata, konusmacilari_bul
 
-        bolgeler = konusmacilari_bul(ses, token=hf_token, konusmaci_sayisi=konusmaci_sayisi, cihaz=cihaz)
-        for p in liste:
-            p.konusmaci = konusmaci_ata(p.baslangic, p.bitis, bolgeler)
+            bolgeler = konusmacilari_bul(ses, token=hf_token, konusmaci_sayisi=konusmaci_sayisi, cihaz=cihaz)
+            for p in liste:
+                p.konusmaci = konusmaci_ata(p.baslangic, p.bitis, bolgeler)
+        except Exception as hata:  # noqa: BLE001
+            notlar.append(f"Konuşmacılar ayrılamadı ({_hata_ozeti(hata)}); herkes tek konuşmacı sayıldı.")
 
-    modeller = modeller or {}
-    model = modeller.get("ses") or (DuyguModeli.yukle(ses_modeli, cihaz=cihaz) if ses_modeli else None)
-    metin_m = None if metinsiz else (modeller.get("metin") or metin_modeli_yukle(metin_modeli, cihaz=cihaz))
+    if modeller is None:
+        modeller, yukleme_notlari = modelleri_yukle(ses_modeli, metin_modeli, cihaz=cihaz, metinsiz=metinsiz)
+        notlar += yukleme_notlari
+    model = modeller.get("ses")
+    metin_m = None if metinsiz else modeller.get("metin")
 
     # 1. tur: ölçümler
     olcumler = []
@@ -121,8 +166,11 @@ def analiz_et(ses_yolu: str | Path, ses_modeli: str | None = None, whisper_model
             "enerji": None if enerji is None else round(enerji, 3),
             "degerlik": None if degerlik is None else round(degerlik, 3),
             "ses_yorumu": enerji_aciklamasi(enerji, katkilar),
-            "kelime_yorumu": degerlik_aciklamasi(degerlik, metin_s.ipuclari if metin_s else []),
+            "kelime_yorumu": metin_s.aciklama if metin_s else "kelimelerde duygu ipucu yok",
+            "metin_duygusu": metin_s.etiket if metin_s else None,
         }
+        if metin_s and metin_s.ironi:
+            kayit["ironi_suphesi"] = True
         if ham_ses is not None:
             kayit["ses_modeli_ham"] = {k: round(v, 3) for k, v in sorted(ham_ses.items(), key=lambda x: -x[1])}
 
@@ -141,7 +189,7 @@ def analiz_et(ses_yolu: str | Path, ses_modeli: str | None = None, whisper_model
                                        "olağan ton (duygu ipucu yok)")
         sonuclar.append(kayit)
 
-    if model is None:
+    if model is None and not ses_modeli:
         notlar.append("Ses duygu modeli kullanılmadı: karar ses tonu ölçümleri ve kelimelerle verildi.")
     return {
         "dosya": str(ses_yolu),
@@ -149,7 +197,7 @@ def analiz_et(ses_yolu: str | Path, ses_modeli: str | None = None, whisper_model
         "dil": dil,
         "ses_modeli": ses_modeli,
         "metin_modeli": None if metinsiz else metin_modeli,
-        "whisper_modeli": None if (metinsiz or parcalar is not None) else whisper_modeli,
+        "whisper_modeli": whisper_modeli if whisper_kullanildi else None,
         "konusmaci_tabanlari": {k: {a: (round(v, 2) if isinstance(v, float) else v) for a, v in t.__dict__.items()}
                                 for k, t in tabanlar.items()},
         "notlar": notlar,
@@ -194,7 +242,7 @@ def tablo_yaz(sonuc: dict) -> str:
         if "duygu" in k:
             ek = ""
             if k.get("belirsiz"):
-                ek = "  (emin değil)"
+                ek = "  (emin değilim)"
             elif k.get("kaynaklar_uyumlu") is False:
                 ek = "  (ses ve kelimeler farklı şey söylüyor)"
             duygu = f" {k['duygu_adi']} (%{k['guven'] * 100:.0f}){ek}"
@@ -229,3 +277,23 @@ def tablo_yaz(sonuc: dict) -> str:
 
 def json_yaz(sonuc: dict, yol: str | Path) -> None:
     Path(yol).write_text(json.dumps(sonuc, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+CSV_SUTUNLARI = ["dosya", "baslangic", "bitis", "konusmaci", "metin", "duygu", "duygu_adi", "guven", "belirsiz",
+                 "kaynaklar_uyumlu", "metin_duygusu", "ironi_suphesi", "enerji", "degerlik", "enerji_tahmini",
+                 "ses_yorumu", "kelime_yorumu", "supheli_yazim"]
+
+
+def parca_satirlari(sonuc: dict) -> list[dict]:
+    """Her parça için düz bir satır (CSV ya da tablo için)."""
+    return [{s: (sonuc["dosya"] if s == "dosya" else k.get(s)) for s in CSV_SUTUNLARI} for k in sonuc["parcalar"]]
+
+
+def csv_yaz(satirlar: list[dict], yol: str | Path, sutunlar: list[str] | None = None) -> None:
+    """Excel'in Türkçe harfleri doğru açması için UTF-8 BOM ile yazar."""
+    sutunlar = sutunlar or CSV_SUTUNLARI
+    with open(yol, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=sutunlar, extrasaction="ignore")
+        w.writeheader()
+        for r in satirlar:
+            w.writerow({k: ("" if v is None else v) for k, v in r.items()})

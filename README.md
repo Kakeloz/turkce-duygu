@@ -9,7 +9,10 @@ birlikte değerlendirir ve şunları verir:
 - **Metin:** Whisper ile Türkçe yazıya dökme (kelime zamanları, sessizlik ve uydurma metin filtresiyle)
 - **Duygu:** kızgın, sakin, mutlu, üzgün, güven oranı ve **neden** o kararın verildiği
 - **Ses ölçümleri:** ses şiddeti, perde, konuşma hızı (hece/sn), duraklamalar
-- **Uyarılar:** araç emin değilse "(emin değil)", ses ile kelimeler çelişiyorsa bunu açıkça yazar
+- **Uyarılar:** araç emin değilse "(emin değilim)", ses ile kelimeler çelişiyorsa ya da ironi şüphesi varsa bunu açıkça yazar
+- **Her biçim:** wav, mp3, m4a, ogg, opus, flac ve mp4, mkv, webm, mov gibi video dosyaları
+- **Toplu iş:** bir klasördeki tüm kayıtları tek komutla analiz eder, Excel'de açılan CSV ve JSON kaydeder
+- **Sadece yazı:** sesi olmayan cümlelerin de duygusunu ve nedenini gösterir
 
 **Hiç model eğitmeden çalışır.** Varsayılan modda ses tonu ölçümleri ve Türkçe bir duygu sözlüğü birlikte kullanılır.
 İsterseniz hazır bir ses duygu modeli ya da kendi eğittiğiniz model de eklenebilir.
@@ -56,8 +59,8 @@ ses dosyası ─► (isteğe bağlı: müzikten ayır) ─► Whisper ─► zam
 - **Ses ölçümleri kişiye göre değerlendirilir.** Herkesin normal sesi farklıdır. Araç kaydın tamamından o
   konuşmacının olağan ses seviyesini, hızını ve perdesini bulur, her cümleyi buna göre yorumlar.
   Konuşmacı ayırma açıksa bu her konuşmacı için ayrı yapılır.
-- **Kelimeler** Türkçe bir sözlükle (internet gerekmez) ya da hazır bir dil modeliyle okunur.
-  "Hiç mutlu değilim", "sevmiyorum" gibi olumsuzluklar ters çevrilir.
+- **Kelimeler** Türkçe kurallı bir sözlükle (internet gerekmez) ya da hazır bir dil modeliyle okunur.
+  Ayrıntılar aşağıda: [Metinden duygu](#metinden-duygu).
 - **Birleştirme:** her kaynağın görüşü ağırlıklarına göre birleştirilir. Kaynaklar farklı şey söylüyorsa
   (ör. "Harika!" sözü düz ve alçak bir sesle) çıktıda "ses ve kelimeler farklı şey söylüyor" yazar.
   Bu, alaycılığın ya da bastırılmış bir duygunun işareti olabilir.
@@ -73,25 +76,45 @@ Python 3.9 veya üstü gerekir.
 ```bash
 git clone https://github.com/Kakeloz/turkce-duygu.git
 cd turkce-duygu
-pip install -e .                 # temel kurulum
-pip install -e ".[arayuz]"       # + tarayıcı arayüzü
-pip install -e ".[hepsi]"        # + müzik ayırma, konuşmacı ayırma, arayüz
+pip install -e .                 # temel kurulum (tarayıcı arayüzü ve ffmpeg dahil)
+pip install -e ".[hepsi]"        # + müzik ayırma, konuşmacı ayırma
+turkce-duygu kontrol             # neyin hazır, neyin eksik olduğunu gösterir
 ```
 
-İlk çalıştırmada Whisper modeli internetten otomatik indirilir. mp3/m4a dosyaları için bilgisayarda `ffmpeg` kurulu olmalı.
+İlk çalıştırmada Whisper modeli internetten otomatik indirilir. İnternet yoksa ya da model indirilemezse
+araç durmaz: not düşer ve sadece ses tonuna bakar. mp3, m4a ve video dosyaları için gereken ffmpeg,
+`imageio-ffmpeg` paketiyle birlikte kurulur; bilgisayarda zaten ffmpeg varsa o kullanılır.
 
 ## Kullanım
 
 **En basit hali** (eğitim gerekmez):
 ```bash
 turkce-duygu analiz kayit.mp3
-turkce-duygu analiz kayit.mp3 --json sonuc.json      # sonucu JSON olarak da kaydet
+turkce-duygu analiz video.mp4 --csv sonuc.csv --json sonuc.json   # sonucu dosyaya da kaydet
+```
+
+**Bir klasördeki tüm kayıtlar:**
+```bash
+turkce-duygu toplu kayitlar/ --cikti sonuclar/
+```
+`sonuclar/ozet.csv` (kayıt başına baskın duygu ve duygu payları), `sonuclar/parcalar.csv` (tüm kayıtların
+tüm cümleleri) ve her kayıt için bir `.json` dosyası oluşur. Bozuk bir dosya işi durdurmaz; hatası
+`ozet.csv` içine yazılır. Modeller bir kez yüklenir, alt klasörlere de bakılır.
+
+**Sadece yazı** (ses olmadan):
+```bash
+turkce-duygu metin "Harika ya, yine otobüsü kaçırdım."
+#   → Kızgın  (ironi olabilir)
+#   neden: öfke: "harika" sevinç → öfke (ironi olabilir); "kaçırdım" olumsuz olay
+turkce-duygu metin --csv ornekler/metin_kontrol.csv      # örnek cümlelerle doğruluğu ölç
 ```
 
 **Tarayıcı arayüzü** (dosya yükle ya da mikrofondan kaydet, sonucu tablo olarak gör):
 ```bash
 turkce-duygu arayuz              # sonra tarayıcıda http://127.0.0.1:7860 adresini açın
 ```
+Arayüzde üç sekme var: **Ses / video** (cümle cümle sonuç, konuşmacılara göre renkli zaman çizelgesi,
+CSV ve JSON indirme), **Yazı** (yazdığınız cümlelerin duygusu ve nedeni) ve **Nasıl okunur?**.
 `--paylas` seçeneği herkese açık geçici bir bağlantı oluşturur; başkalarının sesini yükleyecekseniz dikkatli kullanın.
 
 **Daha doğru sonuç için seçenekler:**
@@ -117,6 +140,42 @@ for parca in sonuc["parcalar"]:
     print(parca["metin"], parca.get("duygu_adi"), parca["ses_yorumu"], parca["kelime_yorumu"])
 print(sonuc["ozet"])
 ```
+
+## Metinden duygu
+
+Varsayılan metin modeli (`sozluk`) internetsiz çalışır ve her kararın **nedenini** yazar. Neleri anlar:
+
+| Ne | Örnek | Sonuç |
+|---|---|---|
+| Duygu kelimeleri, kökleri ve deyimler (yaklaşık 460 kalıp) | "Çok sinirlendim", "özledim", "huzurluyum" | kızgın / üzgün / sakin |
+| Deyimler | "tepem attı", "kalbimi kırdın", "havalara uçuyorum", "ödüm koptu" | kızgın / üzgün / mutlu / korku |
+| Olumsuzluk ekleri ve sözcükleri | "sevmiyorum", "mutlu değilim", "hiç eğlenmedim", "huzursuz" | ters çevrilir |
+| "Hiç bu kadar ...mamıştım" yapısı | "Hiç bu kadar eğlenmemiştim" | mutlu (ters çevrilmez) |
+| Pekiştirme ve hafifletme | "çok", "aşırı", "resmen", "biraz", "azıcık"; "çoooook" gibi uzatmalar | güç artar / azalır |
+| Soru | "Mutlu musun?" | konuşanın duygusu sayılmaz |
+| "ama, fakat" | "Güzeldi ama çok yoruldum" | "ama"dan sonrası ağır basar |
+| Sebep | "Mutluluktan ağladım" | mutlu |
+| İroni | "Harika ya, yine otobüsü kaçırdım" | kızgın, "ironi olabilir" uyarısıyla |
+| Emoji ve ünlem | 😡 🎉 😢, "!!!" | duyguyu güçlendirir |
+| İnce duygular | korku, iğrenme, sevgi, şaşkınlık | dört temel duyguya yansıtılır, nedende adıyla yazılır |
+
+İki duygu birbirine çok yakınsa araç sadece yönü söyler: **olumsuz** (kızgın ya da üzgün) ya da
+**olumlu** (mutlu ya da sakin). İpucu bulamazsa "duygu yok" der, tahmin uydurmaz.
+
+**Örnek cümlelerle ölçüm:** [ornekler/metin_ornekleri.md](ornekler/metin_ornekleri.md) dosyasında her cümle,
+beklenen duygu, aracın kararı ve nedeni yan yana yazıyor.
+
+| Küme | Sonuç | Ne anlama geliyor |
+|---|---|---|
+| Kontrol (30 cümle) | 29/30 | Kurallar yazılmadan önce hazırlandı; gerçeğe en yakın sayı |
+| Zor (30 cümle) | 14/30 | Duygu kelimesi geçmeyen, ironili, günlük konuşma cümleleri; asıl zayıf nokta |
+| Geliştirme (56 cümle) | 56/56 | Kurallar bunlara bakılarak yazıldı; başarı ölçüsü değil |
+
+Sözlük, duygunun kelimeyle söylenmediği cümlelerde ("Kimse beni anlamıyor", "Bir daha yaparsan görürsün")
+zorlanır. Bunlar için `--metin-modeli sifir-atis` bir dil modelini sözlükle **birlikte** kullanır: dil modeli
+bağlamı okur, sözlük olumsuzluk ve ironide düzeltir. Dil modeli indirilemezse araç uyarı verip sözlükle devam eder.
+(Sıfır-atış modelinin Türkçe başarısı henüz ölçülmedi.) Sözlükte değişiklik yapınca raporu yenilemek için:
+`python scripts/metin_ornekleri.py`.
 
 ## Whisper'da yapılan iyileştirmeler
 
@@ -152,7 +211,9 @@ turkce-duygu degerlendir veri/etiketler.csv
 turkce-duygu degerlendir veri/etiketler.csv --ses-modeli turev-hubert --agirlik-ara --json rapor.json
 ```
 
-Her kaynağın (ses tonu, kelimeler, ses modeli) ve birleşik kararın doğruluğunu ayrı ayrı yazar.
+Her kaynağın (ses tonu, kelimeler, ses modeli) ve birleşik kararın doğruluğunu ayrı ayrı yazar. Ayrıca:
+karışıklık tablosu (hangi duygu hangisiyle karışıyor), sadece aracın emin olduğu kararlardaki doğruluk ve
+konuşmacı başına doğruluk (araç bazı seslerde iyi, bazılarında kötü olabilir).
 `--agirlik-ara`, sizin verinizde en iyi sonucu veren ağırlıkları arar. Bulunan ağırlıkları başka
 konuşmacıların kayıtlarıyla tekrar kontrol edin, yoksa aynı verinin ezberlenmesine yol açabilir.
 
@@ -212,9 +273,11 @@ konuşması değildir ve gerçek Türkçe konuşmadaki başarı hakkında hiçbi
 
 ## Neler test edildi, neler edilmedi?
 
-- ✅ 33 otomatik test: sözlük ve olumsuzluk, ses ölçümlerinin yönü, birleştirme, uydurma metin filtresi,
-  cümle bölme, konuşmacı eşleme, arayüzün kurulması, Türkçe HuBERT yapısındaki modellerin yüklenmesi.
-- ✅ Yapay test sesinde uçtan uca analiz ve tarayıcı arayüzü.
+- ✅ 67 otomatik test (her değişiklikte GitHub'da kendiliğinden çalışır): sözlük kuralları, olumsuzluk, ironi,
+  örnek cümle kümelerinin başarısı, ses ölçümlerinin yönü, birleştirme, uydurma metin filtresi, cümle bölme,
+  konuşmacı eşleme, mp3 okuma, bozuk dosya, toplu analiz, eksik model durumunda devam etme, CSV, arayüz,
+  doğruluk ölçme raporu.
+- ✅ Yapay test sesinde ve videoda uçtan uca analiz, toplu analiz ve tarayıcı arayüzünün iki sekmesi.
 - ❌ Henüz denenmedi: gerçek Türkçe konuşmada doğruluk, hazır modellerin (Türkçe HuBERT, sıfır-atış dil modeli,
   Türkçe Whisper) gerçek ağırlıklarla çalışması, Demucs ve pyannote. Bunlar geliştirme ortamımızdan
   Hugging Face'e erişilemediği için denenemedi. Sorun görürseniz lütfen bir "Issue" açın.
@@ -223,7 +286,8 @@ konuşması değildir ve gerçek Türkçe konuşmadaki başarı hakkında hiçbi
 
 - Duygu kişiden kişiye, kültürden kültüre değişir; araç kesin yargı değil, tahmin verir. İnsanlar hakkında
   önemli kararlar (işe alım, sağlık, güvenlik) için kullanmayın.
-- Sözlük sadece bildiği kelimeleri tanır; argo, ironi ve bağlam kaçabilir.
+- Sözlük sadece bildiği kelimeleri ve kalıpları tanır; duygunun kelimeyle söylenmediği cümleler, argo ve
+  incelikli ironi kaçabilir (zor cümlelerde 30'da 14).
 - Kısa (1 saniyenin altındaki) parçalarda ses ölçümleri güvenilir değildir.
 - Başkalarının sesini kaydetmeden ve analiz etmeden önce izinlerini alın.
 
@@ -241,9 +305,11 @@ konuşması değildir ve gerçek Türkçe konuşmadaki başarı hakkında hiçbi
 - [x] Eğitim gerektirmeyen varsayılan mod
 - [x] Basit web arayüzü (dosya yükle, sonucu gör)
 - [x] Kendi verinizle doğruluk ölçme komutu
+- [x] Olumsuzluk, deyim, ironi ve nedenleri anlayan Türkçe metin modeli; örnek cümlelerle ölçüm
+- [x] Klasördeki tüm kayıtları toplu analiz, CSV çıktısı, her ses/video biçimi
 - [ ] Gerçek Türkçe konuşmada ölçülmüş ilk sonuçların paylaşılması
 - [ ] **Açık lisanslı Türkçe duygu veri seti:** gönüllülerin kendi sesini kaydedip bağışlayabileceği basit bir site
-- [ ] Sözlüğün büyütülmesi (topluluk katkısıyla)
+- [ ] Sözlüğün ve örnek cümlelerin büyütülmesi (topluluk katkısıyla)
 - [ ] Nötr, korku, şaşkınlık gibi yeni duygular
 - [ ] İngilizce desteği (topluluk yardımıyla)
 
@@ -251,6 +317,8 @@ konuşması değildir ve gerçek Türkçe konuşmadaki başarı hakkında hiçbi
 
 Her türlü katkıya açığız: Türkçe duygulu kayıt bağışı, sözlüğe kelime ekleme, etiketleme, kod, çeviri,
 hata bildirimi. Bir "Issue" açmanız yeterli. Sözlük `turkce_duygu/metin_duygu.py` dosyasındadır.
+Aracın yanıldığı bir cümle bulursanız `ornekler/metin_zor.csv` dosyasına beklenen duygusuyla eklemek de
+çok değerli bir katkıdır.
 
 ## Lisans
 
