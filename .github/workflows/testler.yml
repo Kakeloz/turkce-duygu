@@ -1,0 +1,32 @@
+name: Testler
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - name: Kurulum (PyTorch'un küçük, işlemci sürümüyle)
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[test]" pyflakes
+      - name: Kod denetimi
+        run: python -m pyflakes turkce_duygu scripts tests
+      - name: Testler
+        run: pytest -q
+      - name: Örnek cümle raporu güncel mi?
+        run: |
+          python scripts/metin_ornekleri.py
+          git diff --stat --exit-code -- ornekler/metin_ornekleri.md || (echo "ornekler/metin_ornekleri.md güncel değil: python scripts/metin_ornekleri.py çalıştırıp ekleyin" && exit 1)

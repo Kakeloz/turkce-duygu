@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "turkce-duygu"
-version = "0.2.0"
+version = "0.3.0"
 description = "Türkçe konuşmadan metin ve duygu çıkaran açık kaynak araç: ses tonunu ve kelimeleri birlikte değerlendirir"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -19,14 +19,16 @@ dependencies = [
     "torch>=2.1",
     "transformers>=4.40",
     "faster-whisper>=1.1",
+    "gradio>=4",          # tarayıcı arayüzü
+    "imageio-ffmpeg",     # mp3, m4a ve video okumak için ffmpeg (bilgisayarda yoksa)
 ]
 
 [project.optional-dependencies]
 test = ["pytest"]
 ayirma = ["demucs"]                       # konuşmayı arka plan müziğinden ayırma
 konusmaci = ["pyannote.audio>=3.1"]       # kim ne zaman konuştu
-arayuz = ["gradio>=4"]                    # tarayıcı arayüzü
-hepsi = ["demucs", "pyannote.audio>=3.1", "gradio>=4"]
+arayuz = []                               # artık temel kurulumda; eski komutlar bozulmasın diye duruyor
+hepsi = ["demucs", "pyannote.audio>=3.1"]
 
 [project.scripts]
 turkce-duygu = "turkce_duygu.cli:ana"

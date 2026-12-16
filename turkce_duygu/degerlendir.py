@@ -118,6 +118,20 @@ def degerlendir(csv_yolu: str | Path, ses_modeli: str | None = None, metin_model
         rapor["enerji_ayrimi_dogrulugu"] = round(float(np.mean(enerji_dogru)), 3)
     rapor["birlesik"] = _puanla(gercek, birlesik())
 
+    # Emin olunan kararlar: araç "emin değilim" demediğinde doğruluk ne?
+    kararlar = [None if k["sadece_enerji"] else birlestir(k["kaynaklar"]) for k in kayitlar]
+    emin = [k.duygu if (k and not k.belirsiz) else None for k in kararlar]
+    rapor["emin_olunan"] = _puanla(gercek, emin)
+
+    # Konuşmacı başına: araç bazı seslerde iyi, bazılarında kötü olabilir
+    kisiler = sorted({k["o"].konusmaci for k in kayitlar if k["o"].konusmaci})
+    if len(kisiler) > 1:
+        birlesik_tahmin = birlesik()
+        rapor["konusmaci_bazinda"] = {}
+        for kisi in kisiler:
+            sira = [i for i, k in enumerate(kayitlar) if k["o"].konusmaci == kisi]
+            rapor["konusmaci_bazinda"][kisi] = _puanla([gercek[i] for i in sira], [birlesik_tahmin[i] for i in sira])
+
     if agirlik_ara:
         izgara = [0.0, 0.3, 0.6, 1.0, 1.5]
         en_iyi = None
@@ -143,6 +157,18 @@ def rapor_yaz(rapor: dict) -> str:
     for ad, p in rapor["kaynaklar"].items():
         s.append(_satir(adlar[ad], p))
     s.append(_satir("BİRLEŞİK KARAR", rapor["birlesik"]))
+    if "emin_olunan" in rapor:
+        s.append(_satir("Sadece emin olduğu kararlar", rapor["emin_olunan"]))
+    k = rapor["birlesik"].get("karisiklik")
+    if k:
+        s.append("\nKarışıklık tablosu (satır: gerçek, sütun: aracın kararı)")
+        s.append(" " * 10 + "".join(f"{d:>9s}" for d in DUYGULAR4))
+        for g in DUYGULAR4:
+            s.append(f"{g:10s}" + "".join(f"{k[g][t]:9d}" for t in DUYGULAR4))
+    if rapor.get("konusmaci_bazinda"):
+        s.append("\nKonuşmacı başına (birleşik karar):")
+        for kisi, p in rapor["konusmaci_bazinda"].items():
+            s.append("  " + _satir(kisi, p))
     if "enerji_ayrimi_dogrulugu" in rapor:
         s.append(f"Enerjik/durgun ayrımı (sadece ses tonu): %{rapor['enerji_ayrimi_dogrulugu'] * 100:.1f}")
     if "en_iyi_agirliklar" in rapor:

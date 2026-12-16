@@ -67,10 +67,18 @@ Türkçe Whisper modelleri:
 
 | Model | Lisans | Not |
 |---|---|---|
-| Bu projenin sözlüğü (`sozluk`) | MIT | yaklaşık 200 kök/kelime; "değil", "yok", "-me/-ma" olumsuzluğu, "çok/aşırı" pekiştirme. İnternet gerekmez |
+| Bu projenin sözlüğü (`sozluk`) | MIT | yaklaşık 460 kök, kelime ve deyim; 11 ince duygu (korku, iğrenme, sevgi, şaşkınlık, olumsuz olay dahil); ek ve sözcükle olumsuzluk, "hiç bu kadar ...mamıştım" yapısı, soru, "ama", sebep (-dan/-den), ironi, emoji, pekiştirme. İnternet gerekmez. Örnek cümlelerle ölçüm: `ornekler/metin_ornekleri.md` |
 | MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7 (`sifir-atis`) | MIT | Türkçe XNLI doğruluğu 0,792. "Bu metinde öfke duygusu var." gibi cümlelerle sıfır-atış sınıflandırma |
 | BurakshDev/berturk-turkish-emotion-8class | CC BY-NC 4.0 | TREMO + GoEmotions TR ile eğitilmiş, makro F1 0,811. Ticari kullanıma kapalı; `--metin-modeli` ile elle seçilebilir |
 | zafercavdar/distilbert-base-turkish-cased-emotion | Belirtilmemiş | Makine çevirisi tweetlerle eğitilmiş, 6 duygu. Lisansı belli olmadığı için varsayılan yapılmadı |
+
+### Sözlük ile dil modelini birlikte kullanmak
+
+Çok dilli dil modelleri bağlamı iyi okur ama Türkçe eklerle yapılan olumsuzlukta ("sevmiyorum",
+"mutlu olamadım") ve ironide sık yanılır; sözlük ise kelimeyle söylenmeyen duyguyu kaçırır. Bu yüzden
+`--metin-modeli sifir-atis` (ya da bir Hugging Face adı) seçildiğinde araç ikisini birlikte kullanır
+(`KarmaMetinModeli`): ikisinin olasılıkları ortalanır, sözlük bir cümlede olumsuzluk ya da ironi bulduysa
+onun sözü iki kat ağır basar. Model indirilemez ya da bir cümlede hata verirse sözlükle devam edilir.
 
 ## Ek ses duygu modelleri
 
