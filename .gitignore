@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+# Veri ve modeller depoya konmaz (lisans ve boyut nedeniyle)
+veri/
+modeller/
+deneme*/
+*.wav
+*.mp3
+*.m4a
+*.joblib
+sonuc*.json

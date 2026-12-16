@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "turkce-duygu"
+version = "0.1.0"
+description = "Türkçe konuşmadan metin, duygu ve ses özellikleri (şiddet, perde, hız, duraklama) çıkaran açık kaynak araç"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = [
+    "numpy",
+    "scipy",
+    "librosa>=0.10",
+    "soundfile",
+    "scikit-learn",
+    "joblib",
+    "torch>=2.1",
+    "transformers>=4.40",
+    "faster-whisper>=1.0",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+turkce-duygu = "turkce_duygu.cli:ana"
+
+[tool.setuptools]
+packages = ["turkce_duygu"]
