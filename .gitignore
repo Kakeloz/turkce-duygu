@@ -19,3 +19,10 @@ sonuc*.json
 *.webm
 *.mov
 sonuclar/
+# Ay Sonu ton modeli: yalnız metinsiz yayın kopyası girer
+!ay_sonu/yayin/*.joblib
+ay_sonu/yerel.txt
+ay_sonu/dinleme/
+ay_sonu/dinleme_yap.py
+ay_sonu/ayirt.py
+ay_sonu/sina.py
