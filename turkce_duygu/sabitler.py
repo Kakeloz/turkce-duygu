@@ -1,5 +1,7 @@
 """Proje genelinde kullanılan sabitler."""
 
+from __future__ import annotations
+
 ORNEKLEME_HIZI = 16_000  # Tüm modeller 16 kHz mono ses bekler.
 VARSAYILAN_DIL = "tr"
 
@@ -36,6 +38,26 @@ ETIKET_ESLEME = {
     "exc": "mutlu", "excited": "mutlu", "excitement": "mutlu", "fru": "kizgin", "frustrated": "kizgin",
     "frustration": "kizgin", "annoyance": "kizgin", "neutrality": "notr",
 }
+
+
+def etiket_cevir(etiket: str) -> str | None:
+    """Yazılan duygu adını projenin etiketine çevirir; tanınmıyorsa None döner.
+
+    Türkçe büyük/küçük harf (İ→i, I→ı) ve Türkçe harfsiz yazım ("kizgin") farkı önemsizdir:
+    "Kızgın", "KIZGIN", "kizgin" ve "SAKİN" doğru etikete gider.
+    """
+    ham = str(etiket).strip()
+    for aday in (ham.lower(), ham.replace("İ", "i").replace("I", "ı").lower()):
+        if aday in ETIKET_ESLEME:
+            return ETIKET_ESLEME[aday]
+    return _SADE_ESLEME.get(_sadelestir(ham))
+
+
+def _sadelestir(s: str) -> str:
+    return s.replace("İ", "i").lower().translate(str.maketrans("ıöüşçğ", "iousc" + "g"))
+
+
+_SADE_ESLEME = {_sadelestir(k): v for k, v in ETIKET_ESLEME.items()}
 
 # Başka etiketleri bu aracın 4 temel duygusuna indirgeme kuralı.
 # Nötr ses ya da metin "sakin" sayılır. Korku olumsuz bir duygu olduğu için "üzgün"e,

@@ -11,6 +11,8 @@
     turkce-duygu analiz kayit.mp3 --ses-modeli turev-hubert --metin-modeli sifir-atis
     turkce-duygu analiz kayit.wav --ses-modeli modeller/prozodi/prozodi_modeli.joblib --metinsiz
     turkce-duygu ozellik kayit.wav
+    turkce-duygu klip-kes sahneler.csv --cikti veri      # dizi/film sahnelerinden eğitim klipleri
+    turkce-duygu veri-kontrol veri/etiketler.csv        # eğitimden önce veriyi denetle
     turkce-duygu egit veri/etiketler.csv --yontem ince-ayar --cikti modeller/benim_modelim
     turkce-duygu degerlendir veri/etiketler.csv --agirlik-ara
     turkce-duygu arayuz
@@ -124,10 +126,31 @@ def _egit(a):
 
     if a.yontem == "prozodi":
         prozodi_egit(a.csv, a.cikti, test_orani=a.test_orani, tohum=a.tohum)
+    elif a.yontem == "gomme":
+        from .gomme import gomme_egit
+
+        gomme_egit(a.csv, a.cikti, temel_model=a.temel_model, tohum=a.tohum, cihaz=a.cihaz)
     else:
         ince_ayar(a.csv, a.cikti, temel_model=a.temel_model, devir=a.devir, grup=a.grup,
                   ogrenme_hizi=a.ogrenme_hizi, en_uzun_sn=a.en_uzun, kodlayiciyi_dondur=a.kodlayiciyi_dondur,
                   test_orani=a.test_orani, tohum=a.tohum, cihaz=a.cihaz)
+
+
+def _klip_kes(a):
+    from .veri_hazirla import klipleri_kes, kontrol_yaz, veri_kontrol
+
+    sonuc = klipleri_kes(a.liste, a.cikti, vokal_ayir=a.vokal_ayir, cihaz=a.cihaz)
+    print(f"{sonuc['yazilan']} klip kesildi: {sonuc['csv']}")
+    for n in sonuc["atlanan"]:
+        print(f"  Atlandı: {n}")
+    if sonuc["yazilan"]:
+        print("\n" + kontrol_yaz(veri_kontrol(sonuc["csv"])))
+
+
+def _veri_kontrol(a):
+    from .veri_hazirla import kontrol_yaz, veri_kontrol
+
+    print(kontrol_yaz(veri_kontrol(a.csv)))
 
 
 def _model_secenekleri(p):
@@ -210,9 +233,21 @@ def ana(argv=None):
     oz.add_argument("ses")
     oz.set_defaults(fn=_ozellik)
 
+    kk = alt.add_parser("klip-kes", help="Uzun video/ses kayıtlarından, listedeki aralıkları eğitim klibi olarak kes")
+    kk.add_argument("liste", help="video,baslangic,bitis,duygu[,konusmaci][,metin] sütunlu CSV")
+    kk.add_argument("--cikti", default="veri", help="Kliplerin ve etiketler.csv'nin yazılacağı klasör")
+    kk.add_argument("--vokal-ayir", action="store_true", help="Arka plan müziğini ayıkla (Demucs gerekir)")
+    kk.add_argument("--cihaz", default=None, help="Müzik ayırma için cpu ya da cuda")
+    kk.set_defaults(fn=_klip_kes)
+
+    vk = alt.add_parser("veri-kontrol", help="Eğitimden önce etiketli verideki sorunları göster")
+    vk.add_argument("csv", help="dosya,duygu,konusmaci sütunlu CSV")
+    vk.set_defaults(fn=_veri_kontrol)
+
     eg = alt.add_parser("egit", help="Etiketli Türkçe veriyle duygu modeli eğit")
     eg.add_argument("csv", help="Etiket dosyası (dosya,duygu,konusmaci sütunları)")
-    eg.add_argument("--yontem", choices=["ince-ayar", "prozodi"], default="ince-ayar")
+    eg.add_argument("--yontem", choices=["ince-ayar", "gomme", "prozodi"], default="ince-ayar",
+                    help="ince-ayar (GPU), gomme (GPU gerekmez, büyük modelin üstüne küçük sınıflandırıcı), prozodi (en hızlı)")
     eg.add_argument("--cikti", required=True, help="Modelin kaydedileceği klasör")
     eg.add_argument("--temel-model", default=VARSAYILAN_TEMEL_MODEL)
     eg.add_argument("--devir", type=int, default=10, help="Verinin üzerinden kaç kez geçilecek")

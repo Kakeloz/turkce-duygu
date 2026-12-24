@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "turkce-duygu"
-version = "0.3.0"
+version = "0.4.0"
 description = "Türkçe konuşmadan metin ve duygu çıkaran açık kaynak araç: ses tonunu ve kelimeleri birlikte değerlendirir"
 readme = "README.md"
 requires-python = ">=3.9"

@@ -29,7 +29,7 @@ birlikte değerlendirir ve şunları verir:
 
 Özet (konuşma süresine göre): Üzgün %42, Sakin %30, Kızgın %18, Mutlu %10
 ```
-*(Örnek çıktı yapay test sesinden alınmıştır, gerçek bir kayıt değildir. Gerçek konuşmada başarı henüz ölçülmedi.)*
+*(Örnek çıktı yapay test sesinden alınmıştır, gerçek bir kayıt değildir. Günlük konuşmada başarı henüz ölçülmedi.)*
 
 ## Nasıl çalışıyor?
 
@@ -204,7 +204,19 @@ Ayrıntılar ve kaynaklar: [docs/ARASTIRMA.md](docs/ARASTIRMA.md)
 
 ## Ne kadar doğru? (Kendi verinizle ölçün)
 
-Gerçek Türkçe konuşmada başarı **henüz ölçülmedi**. Etiketli birkaç kaydınız varsa ölçmek tek komut:
+**İlk ölçüm (24 Aralık 2026, TurEV-DB):** 6 oyuncunun canlandırdığı 1.735 tek kelimelik kayıt, 4 duygu.
+Her oyuncu sırayla dışarıda bırakıldı; yani model test edildiği sesi eğitimde hiç duymadı.
+
+| Model | Doğruluk | Makro F1 |
+|---|---|---|
+| Rastgele tahmin | ~%25 | |
+| `--yontem gomme` (XLS-R 300M + küçük sınıflandırıcı) | **%66** | 0,66 |
+
+En çok sakin ile üzgün karışıyor. Bunlar stüdyo benzeri, oyuncu kayıtları; **günlük Türkçe konuşmada başarı
+henüz ölçülmedi** ve daha düşük olması beklenir. Ayrıntı: [docs/ARASTIRMA.md](docs/ARASTIRMA.md).
+Veri lisansı (CC BY-NC-ND) nedeniyle bu veriyle eğitilen model burada yayınlanmıyor.
+
+Etiketli birkaç kaydınız varsa ölçmek tek komut:
 
 ```bash
 turkce-duygu degerlendir veri/etiketler.csv
@@ -242,12 +254,45 @@ Sesler duygu adlı klasörlerdeyse CSV'yi otomatik oluşturabilirsiniz:
 python scripts/klasorden_csv.py "veri_klasoru" veri/etiketler.csv --konusmaci-regex "^([a-z]+)_"
 ```
 
+CSV'yi Türkçe Excel'den (noktalı virgüllü) kaydedebilir, duyguyu "Kızgın" ya da "kizgin" diye yazabilirsiniz.
+Tanınmayan bir duygu adı varsa araç durur ve satır numarasını söyler.
+
+### Uzun videolardan klip kesmek
+
+Sahneleri tek tek kesmek yerine hangi dakikada ne olduğunu yazın, gerisini araç yapsın:
+
+```csv
+video,baslangic,bitis,duygu,konusmaci,metin
+bolum1.mp4,12:05,12:09.5,kızgın,oyuncu1,Bunu nasıl yaparsın!
+bolum1.mp4,1:03:20,1:03:26,üzgün,oyuncu2,
+```
+
+```bash
+turkce-duygu klip-kes sahneler.csv --cikti veri                 # veri/klipler/ ve veri/etiketler.csv
+turkce-duygu klip-kes sahneler.csv --cikti veri --vokal-ayir    # arka plan müziğini de ayıklar (Demucs)
+turkce-duygu veri-kontrol veri/etiketler.csv                    # eğitimden önce sorunları gösterir
+```
+
+`veri-kontrol`; tekrarlanan, çok kısa, çok uzun ve sessiz klipleri, dengesiz duyguları ve tek kişinin
+söylediği duyguları bulur. İyi veri için: her klipte **tek kişi ve tek duygu** olsun (2-8 saniye), her duygu
+**birden çok oyuncudan** gelsin. Bir dizide "üzgün" sahnelerin hepsinde aynı müzik varsa model duyguyu değil
+müziği öğrenir. Dizi ve film sesleri telifli olabilir: klipleri depoya koymayın, modeli yayınlamadan önce kullanım hakkını kontrol edin.
+
+### Colab'da eğitmek
+
+Bilgisayarınızda GPU yoksa: [notebooks/colab_egitim.ipynb](https://colab.research.google.com/github/Kakeloz/turkce-duygu/blob/main/notebooks/colab_egitim.ipynb)
+klip kesmeden eğitilmiş modele kadar bütün adımları sırayla çalıştırır; veri ve model kendi Google Drive'ınızda kalır.
+
 ### Eğitim
 
 ```bash
 # Hazır büyük modele ince ayar (GPU ile dakikalar, CPU'da saatler sürebilir)
 turkce-duygu egit veri/etiketler.csv --cikti modeller/benim_modelim
 turkce-duygu analiz kayit.wav --ses-modeli modeller/benim_modelim
+
+# GPU yoksa: hazır büyük modelin üstüne küçük bir sınıflandırıcı (28 dakikalık veriyle CPU'da ~10 dakika)
+turkce-duygu egit veri/etiketler.csv --yontem gomme --cikti modeller/gomme
+turkce-duygu analiz kayit.wav --ses-modeli modeller/gomme/gomme_modeli.joblib
 
 # Hızlı taban çizgisi: sadece ses ölçümlerinden (GPU gerekmez, ~1 dakika)
 turkce-duygu egit veri/etiketler.csv --yontem prozodi --cikti modeller/prozodi
@@ -273,10 +318,10 @@ konuşması değildir ve gerçek Türkçe konuşmadaki başarı hakkında hiçbi
 
 ## Neler test edildi, neler edilmedi?
 
-- ✅ 67 otomatik test (her değişiklikte GitHub'da kendiliğinden çalışır): sözlük kuralları, olumsuzluk, ironi,
+- ✅ 100 otomatik test (her değişiklikte GitHub'da kendiliğinden çalışır): sözlük kuralları, olumsuzluk, ironi,
   örnek cümle kümelerinin başarısı, ses ölçümlerinin yönü, birleştirme, uydurma metin filtresi, cümle bölme,
   konuşmacı eşleme, mp3 okuma, bozuk dosya, toplu analiz, eksik model durumunda devam etme, CSV, arayüz,
-  doğruluk ölçme raporu.
+  doğruluk ölçme raporu, etiket yazımları, konuşmacıya göre bölme, videodan klip kesme, veri denetimi.
 - ✅ Yapay test sesinde ve videoda uçtan uca analiz, toplu analiz ve tarayıcı arayüzünün iki sekmesi.
 - ❌ Henüz denenmedi: gerçek Türkçe konuşmada doğruluk, hazır modellerin (Türkçe HuBERT, sıfır-atış dil modeli,
   Türkçe Whisper) gerçek ağırlıklarla çalışması, Demucs ve pyannote. Bunlar geliştirme ortamımızdan
@@ -307,6 +352,7 @@ konuşması değildir ve gerçek Türkçe konuşmadaki başarı hakkında hiçbi
 - [x] Kendi verinizle doğruluk ölçme komutu
 - [x] Olumsuzluk, deyim, ironi ve nedenleri anlayan Türkçe metin modeli; örnek cümlelerle ölçüm
 - [x] Klasördeki tüm kayıtları toplu analiz, CSV çıktısı, her ses/video biçimi
+- [x] Uzun videolardan klip kesme, veri denetimi ve Colab eğitim defteri
 - [ ] Gerçek Türkçe konuşmada ölçülmüş ilk sonuçların paylaşılması
 - [ ] **Açık lisanslı Türkçe duygu veri seti:** gönüllülerin kendi sesini kaydedip bağışlayabileceği basit bir site
 - [ ] Sözlüğün ve örnek cümlelerin büyütülmesi (topluluk katkısıyla)
@@ -319,6 +365,8 @@ Her türlü katkıya açığız: Türkçe duygulu kayıt bağışı, sözlüğe 
 hata bildirimi. Bir "Issue" açmanız yeterli. Sözlük `turkce_duygu/metin_duygu.py` dosyasındadır.
 Aracın yanıldığı bir cümle bulursanız `ornekler/metin_zor.csv` dosyasına beklenen duygusuyla eklemek de
 çok değerli bir katkıdır.
+
+**İletişim:** Soru, fikir ve ses bağışı için Discord'dan yazabilirsiniz: **kakeloz**
 
 ## Lisans
 
