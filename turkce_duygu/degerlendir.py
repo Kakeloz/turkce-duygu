@@ -78,13 +78,15 @@ def degerlendir(csv_yolu: str | Path, ses_modeli: str | None = None, metin_model
         gruplar.setdefault(k["o"].konusmaci or TEK, []).append(k["pr"])
     tabanlar = {g: taban_hesapla(v) for g, v in gruplar.items()}
 
-    for k in kayitlar:
+    ham_sesler = (model.tahmin_toplu([k["ses"] for k in kayitlar], [k["o"].konusmaci or TEK for k in kayitlar])
+                  if model else [None] * len(kayitlar))
+    for k, ham_ses in zip(kayitlar, ham_sesler):
         enerji, _ = enerji_hesapla(k["pr"], tabanlar[k["o"].konusmaci or TEK])
         ms = metin_m.tahmin(k["metin"]) if (metin_m and k["metin"]) else None
         k["kaynaklar"] = {
             "cember": cember_olasiliklari(enerji, ms.degerlik if ms else None),
             "metin_modeli": ms.olasiliklar if ms else None,
-            "ses_modeli": dort_duyguya_indir(model.tahmin(k["ses"])) if model else None,
+            "ses_modeli": dort_duyguya_indir(ham_ses) if ham_ses else None,
         }
         k["sadece_enerji"] = model is None and not (ms and (ms.olasiliklar or ms.degerlik is not None))
         del k["ses"]

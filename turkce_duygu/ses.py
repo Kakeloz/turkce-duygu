@@ -38,15 +38,20 @@ def ffmpeg_bul() -> str | None:
         return None
 
 
-def _ffmpeg_ile_oku(yol: Path, sr: int) -> np.ndarray:
+def _ffmpeg_ile_oku(yol: Path, sr: int, baslangic: float | None = None, sure: float | None = None) -> np.ndarray:
     ffmpeg = ffmpeg_bul()
     if not ffmpeg:
         raise SesOkumaHatasi(
             f"\"{yol.name}\" okunamadı: bu biçim için ffmpeg gerekli ama bulunamadı. "
             "Çözüm: pip install imageio-ffmpeg  (ya da Windows'ta: winget install ffmpeg, "
             "Mac'te: brew install ffmpeg, Linux'ta: sudo apt install ffmpeg)")
-    komut = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-i", str(yol), "-vn", "-ac", "1",
-             "-ar", str(sr), "-f", "f32le", "-"]
+    komut = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error"]
+    if baslangic is not None:
+        komut += ["-ss", f"{baslangic:.3f}"]
+    komut += ["-i", str(yol)]
+    if sure is not None:
+        komut += ["-t", f"{sure:.3f}"]
+    komut += ["-vn", "-ac", "1", "-ar", str(sr), "-f", "f32le", "-"]
     try:
         cikti = subprocess.run(komut, capture_output=True, check=False)
     except OSError as e:  # pragma: no cover
@@ -99,6 +104,14 @@ def ses_yukle(yol: str | Path, sr: int = ORNEKLEME_HIZI) -> np.ndarray:
         except Exception:  # noqa: BLE001
             pass
         raise
+
+
+def aralik_yukle(yol: str | Path, baslangic: float, bitis: float, sr: int = ORNEKLEME_HIZI) -> np.ndarray:
+    """Uzun bir kaydın (ör. dizi bölümü) sadece istenen aralığını okur; tamamını belleğe almaz."""
+    yol = Path(yol)
+    if not yol.exists():
+        raise FileNotFoundError(f"Dosya bulunamadı: {yol}")
+    return _ffmpeg_ile_oku(yol, sr, baslangic, bitis - baslangic)
 
 
 def kes(ses: np.ndarray, baslangic: float, bitis: float, sr: int = ORNEKLEME_HIZI) -> np.ndarray:

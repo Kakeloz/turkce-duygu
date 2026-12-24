@@ -143,18 +143,19 @@ def analiz_et(ses_yolu: str | Path, ses_modeli: str | None = None, whisper_model
     for k in {p.konusmaci or TEK_KONUSMACI for p, _, _ in olcumler}:
         tabanlar[k] = taban_hesapla([pr for p, _, pr in olcumler if (p.konusmaci or TEK_KONUSMACI) == k])
 
+    ham_sesler = (model.tahmin_toplu([s for _, s, _ in olcumler], [p.konusmaci or TEK_KONUSMACI for p, _, _ in olcumler])
+                  if model is not None else [None] * len(olcumler))
+
     # 2. tur: kararlar
     sonuclar = []
-    for p, parca_ses, pr in olcumler:
+    for (p, _, pr), ham_ses in zip(olcumler, ham_sesler):
         konusmaci = p.konusmaci or TEK_KONUSMACI
         enerji, katkilar = enerji_hesapla(pr, tabanlar[konusmaci])
         metin_s = metin_m.tahmin(p.metin) if (metin_m and p.metin) else None
         degerlik = metin_s.degerlik if metin_s else None
 
         kaynaklar = {"cember": cember_olasiliklari(enerji, degerlik)}
-        ham_ses = None
-        if model is not None and len(parca_ses) > 0:
-            ham_ses = model.tahmin(parca_ses)
+        if ham_ses:
             kaynaklar["ses_modeli"] = dort_duyguya_indir(ham_ses)
         if metin_s and metin_s.olasiliklar:
             kaynaklar["metin_modeli"] = metin_s.olasiliklar
@@ -171,7 +172,7 @@ def analiz_et(ses_yolu: str | Path, ses_modeli: str | None = None, whisper_model
         }
         if metin_s and metin_s.ironi:
             kayit["ironi_suphesi"] = True
-        if ham_ses is not None:
+        if ham_ses:
             kayit["ses_modeli_ham"] = {k: round(v, 3) for k, v in sorted(ham_ses.items(), key=lambda x: -x[1])}
 
         # Ne model ne kelime ipucu varsa olumlu mu olumsuz mu bilinemez: sadece enerji söylenir.

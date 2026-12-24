@@ -24,7 +24,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from turkce_duygu.sabitler import ETIKET_ESLEME  # noqa: E402
+from turkce_duygu.sabitler import etiket_cevir  # noqa: E402
 
 UZANTILAR = {".wav", ".mp3", ".flac", ".ogg", ".m4a"}
 
@@ -40,7 +40,7 @@ def main():
     desen = re.compile(a.konusmaci_regex) if a.konusmaci_regex else None
     satirlar, bilinmeyen = [], set()
     for klasor in sorted(d for d in kok.iterdir() if d.is_dir()):
-        etiket = ETIKET_ESLEME.get(klasor.name.lower())
+        etiket = etiket_cevir(klasor.name)
         if not etiket:
             bilinmeyen.add(klasor.name)
             continue

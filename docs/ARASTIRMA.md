@@ -45,6 +45,22 @@ bir Türkçe duygu veri seti olabilir (README'deki yol haritasına bakın).
   başına bir duyguyu tamamen silmemesi için her olasılığa %3'lük bir taban konur. Kaynakların en olası
   duyguları farklıysa çıktı bunu belirtir.
 
+## İlk ölçüm: TurEV-DB (24 Aralık 2026)
+
+XLS-R 300M'nin 18. katmanından alınan gömmeler + lojistik regresyon (`--yontem gomme`), 1.735 klip, 6 konuşmacı,
+her konuşmacı sırayla dışarıda. Konuşmacının kendi ortalamasını çıkarmanın ("kişi düzeltmesi") etkisi:
+
+| Sınıflandırıcı | Karışık duygulu, 12 klip | Tek duygulu, 12 klip |
+|---|---|---|
+| Ham gömme | %60 | %63 |
+| Sadece kişi düzeltmeli | %68 | **%24** (şans düzeyi) |
+| Yarı yarıya karışım (kullanılan) | %66 | %55 |
+
+Sütunlar, dışarıda bırakılan kişinin rastgele seçilen kliplerinden oluşan kısa "kayıtların" ortalamasıdır.
+Kişi düzeltmesi tek başına daha yüksek görünür ama kişi baştan sona aynı duyguyla konuşuyorsa o duyguyu siler.
+Aynı sorun, konuşmacının ortancasını taban alan ses tonu ölçümlerinde (`birlestirme.py`) de beklenir.
+Katman ve karışım oranı aynı veriye bakılarak seçildiği için sayılar biraz iyimser olabilir.
+
 ## Whisper nasıl iyileştirildi?
 
 | Sorun | Çözüm | Kaynak |

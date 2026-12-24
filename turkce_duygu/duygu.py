@@ -28,13 +28,27 @@ class DuyguModeli:
     def tahmin(self, ses: np.ndarray) -> dict[str, float]:  # pragma: no cover
         raise NotImplementedError
 
+    def tahmin_toplu(self, sesler: list[np.ndarray], konusmacilar: list[str]) -> list[dict[str, float]]:
+        """Bir kaydın bütün parçaları birlikte. Konuşmacının olağan sesini kullanan modeller bunu değiştirir."""
+        return [self.tahmin(s) if len(s) else {} for s in sesler]
+
     ad: str = ""
 
     @staticmethod
     def yukle(yol_veya_ad: str, cihaz: str = "cpu") -> "DuyguModeli":
         """.joblib dosyası, eğitilmiş klasör, Hugging Face adı ya da kısa ad (ör. "turev-hubert")."""
         if str(yol_veya_ad).endswith(".joblib"):
-            m = ProzodiDuyguModeli(yol_veya_ad)
+            if not Path(yol_veya_ad).exists():
+                raise FileNotFoundError(f"Model dosyası bulunamadı: {yol_veya_ad}")
+            import joblib
+
+            paket = joblib.load(yol_veya_ad)
+            if paket.get("tur") == "gomme":
+                from .gomme import GommeDuyguModeli
+
+                m = GommeDuyguModeli(paket, cihaz=cihaz)
+            else:
+                m = ProzodiDuyguModeli(yol_veya_ad)
         else:
             m = TransformerDuyguModeli(SES_MODELI_KISAYOLLARI.get(yol_veya_ad, yol_veya_ad), cihaz=cihaz)
         m.ad = str(yol_veya_ad)
